@@ -1,0 +1,12 @@
+node_modules
+.pnpm-store
+.next
+data
+.git
+.env
+.env.local
+*.log
+tests
+docs/screenshots
+README.md
+CONTRIBUTING.md

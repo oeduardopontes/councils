@@ -1,0 +1,16 @@
+services:
+  councils:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      APP_SECRET: ${APP_SECRET:-change-this-before-exposing-the-app}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      DEMO_LOGIN: ${DEMO_LOGIN:-false}
+      ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-false}
+    volumes:
+      - councils-data:/data
+    restart: unless-stopped
+
+volumes:
+  councils-data:
