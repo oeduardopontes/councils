@@ -551,6 +551,9 @@ function seedDemo(db: DatabaseSync, loginable: boolean): void {
     // A database created in development carries the known demo password. If this
     // instance is not meant to allow demo login, invalidate it.
     if (!loginable) {
+      // Invalidate both the known password and any sessions minted while the
+      // database was still a development copy.
+      db.prepare("DELETE FROM auth_sessions WHERE user_id = ?").run(existing.id);
       db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(
         hashPassword(crypto.randomBytes(32).toString("base64url")),
         existing.id,
