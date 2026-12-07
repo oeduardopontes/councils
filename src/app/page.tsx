@@ -89,7 +89,7 @@ export default function LandingPage() {
 
             <p className="mt-7 max-w-[47ch] text-[18px] leading-[1.6] text-ink-soft md:text-[18.5px]">
               Build a persona from what someone actually wrote — a profile, an essay, a talk. Seat
-              three to five of them at one table. Ask the question you keep circling.
+              three to six of them at one table. Ask the question you keep circling.
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3">
