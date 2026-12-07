@@ -49,8 +49,9 @@ export default async function CouncilPage({ params }: { params: Promise<{ id: st
             <h2 className="mb-4 text-[15px] font-medium">Open a session</h2>
             <StartSessionForm councilId={council.id} />
             <p className="mt-3 text-[12px] leading-relaxed text-muted">
-              Every session is saved. The council answers in parallel, then a clerk maps where they
-              agree, where they split, and the objection you would not have raised yourself.
+              Every session is saved. The council answers in parallel, then one rebuttal each, then a
+              clerk maps where they agree, where they split, what moved, and the objection you would
+              not have raised yourself.
             </p>
           </div>
 

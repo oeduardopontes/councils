@@ -15,12 +15,19 @@ function hydrate(turn: ReturnType<typeof getTurns>[number], personas: Persona[])
     if (reply) replies.push({ persona, content: reply.content, state: "done" });
   }
 
+  const rebuttals: ReplyView[] = [];
+  for (const persona of personas) {
+    const reply = turn.rebuttals.find((item) => item.personaId === persona.id);
+    if (reply) rebuttals.push({ persona, content: reply.content, state: "done" });
+  }
+
   return {
     id: turn.id,
     indexNo: turn.indexNo,
     question: turn.question,
     context: turn.context,
     replies,
+    rebuttals,
     synthesis: turn.synthesis,
     synthesisState: turn.synthesis ? "done" : replies.length > 0 ? "error" : "idle",
     synthesisError: replies.length > 0 && !turn.synthesis ? "The synthesis did not finish." : undefined,

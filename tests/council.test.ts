@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { demoReply, demoSynthesis, parseSynthesis, personaSystemPrompt } from "@/lib/council";
+import {
+  buildRebuttalMessages,
+  demoRebuttal,
+  demoReply,
+  demoSynthesis,
+  parseSynthesis,
+  personaSystemPrompt,
+} from "@/lib/council";
 import type { Persona } from "@/lib/types";
 
 function persona(id: string, name: string): Persona {
@@ -64,12 +71,43 @@ describe("demoReply", () => {
   });
 });
 
+describe("buildRebuttalMessages", () => {
+  it("includes the speaker's opening and the other councillors", () => {
+    const messages = buildRebuttalMessages(
+      persona("a", "Ada"),
+      QUESTION,
+      "Two years of savings.",
+      "My opening answer.",
+      [{ persona: persona("m", "Marcus"), content: "Marcus opening." }],
+    );
+    expect(messages[0].content).toContain("You are Ada");
+    expect(messages[1].content).toContain("My opening answer.");
+    expect(messages[1].content).toContain("Marcus — Operator");
+    expect(messages[1].content).toContain("80–140 words");
+  });
+});
+
+describe("demoRebuttal", () => {
+  it("answers another councillor by name and stays short", () => {
+    const reply = demoRebuttal(
+      persona("a", "Ada"),
+      QUESTION,
+      [{ persona: persona("m", "Marcus"), content: "You are asking the wrong question. The deadline matters more." }],
+      0,
+    );
+    expect(reply).toContain("Marcus");
+    expect(reply).not.toContain("Extracted offline");
+    expect(reply.split(/\s+/).length).toBeLessThan(160);
+  });
+});
+
 describe("demoSynthesis", () => {
   it("names the councillors and produces a decision-shaped recommendation", () => {
     const synthesis = demoSynthesis([persona("a", "Ada"), persona("b", "Marcus"), persona("c", "Niccolò")]);
     expect(synthesis.disagreements.length).toBeGreaterThan(0);
     expect(synthesis.disagreements[0].between).toEqual(["Ada", "Marcus"]);
     expect(synthesis.recommendation).toContain("ninety-day experiment");
+    expect(synthesis.movements.length).toBeGreaterThan(0);
     expect(synthesis.confidence).toBe("medium");
   });
 });

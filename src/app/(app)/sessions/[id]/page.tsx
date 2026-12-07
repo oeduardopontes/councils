@@ -62,6 +62,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             context: turn.context,
             synthesis: turn.synthesis,
             replies: turn.replies.map((reply) => ({ personaId: reply.personaId, content: reply.content })),
+            rebuttals: turn.rebuttals.map((reply) => ({ personaId: reply.personaId, content: reply.content })),
           }))}
         />
       </div>

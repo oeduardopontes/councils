@@ -110,6 +110,7 @@ export interface Disagreement {
 export interface Synthesis {
   consensus: string[];
   disagreements: Disagreement[];
+  movements: string[];
   sharpest_objection: string;
   recommendation: string;
   next_actions: string[];
@@ -125,6 +126,7 @@ export interface Turn {
   context: string;
   synthesis: Synthesis | null;
   replies: Reply[];
+  rebuttals: Reply[];
   createdAt: string;
 }
 

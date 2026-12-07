@@ -99,6 +99,14 @@ CREATE TABLE IF NOT EXISTS replies (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS rebuttals (
+  id TEXT PRIMARY KEY,
+  turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+  persona_id TEXT NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  content TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -109,6 +117,7 @@ CREATE INDEX IF NOT EXISTS idx_sources_persona ON sources(persona_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_council ON sessions(council_id);
 CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id);
 CREATE INDEX IF NOT EXISTS idx_replies_turn ON replies(turn_id);
+CREATE INDEX IF NOT EXISTS idx_rebuttals_turn ON rebuttals(turn_id);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 `;
 

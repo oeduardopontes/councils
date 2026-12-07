@@ -14,11 +14,21 @@ function wordCount(text: string): number {
   return text.trim() ? text.trim().split(/\s+/).length : 0;
 }
 
-function ReplyCard({ reply }: { reply: ReplyView }) {
+function ReplyCard({
+  reply,
+  variant = "opening",
+}: {
+  reply: ReplyView;
+  variant?: "opening" | "rebuttal";
+}) {
   const { persona, content, state, error } = reply;
 
   return (
-    <div className="flex flex-col border border-line bg-surface">
+    <div
+      className={`flex flex-col border border-line ${
+        variant === "rebuttal" ? "bg-paper-deep/30" : "bg-surface"
+      }`}
+    >
       <div className="flex items-start gap-3 border-b border-line px-4 py-3.5">
         <Seal name={persona.name} accent={persona.accent} size={34} />
         <div className="min-w-0 flex-1">
@@ -33,6 +43,7 @@ function ReplyCard({ reply }: { reply: ReplyView }) {
             </>
           ) : null}
           {state === "error" ? <span className="label !text-[12px] !text-dissent">unreached</span> : null}
+          {variant === "rebuttal" && state === "done" ? <span className="label !text-[12px]">in reply</span> : null}
         </span>
       </div>
 
@@ -61,7 +72,7 @@ function ReplyCard({ reply }: { reply: ReplyView }) {
       {state === "done" ? (
         <div className="flex items-center justify-between border-t border-line px-4 py-2">
           <span className="font-mono text-[12px] text-muted">{wordCount(content)} words</span>
-          <span className="label !text-[12px]">in character</span>
+          <span className="label !text-[12px]">{variant === "rebuttal" ? "after the room" : "in character"}</span>
         </div>
       ) : null}
     </div>
@@ -74,8 +85,9 @@ export interface TurnData {
   question: string;
   context: string;
   replies: ReplyView[];
+  rebuttals: ReplyView[];
   synthesis: Synthesis | null;
-  synthesisState?: "idle" | "thinking" | "done" | "error";
+  synthesisState?: "idle" | "thinking" | "rebuttal" | "done" | "error";
   synthesisError?: string;
 }
 
@@ -85,7 +97,7 @@ export function SynthesisPanel({
   error,
 }: {
   synthesis: Synthesis | null;
-  state?: "idle" | "thinking" | "done" | "error";
+  state?: "idle" | "thinking" | "rebuttal" | "done" | "error";
   error?: string;
 }) {
   if (state === "error") {
@@ -93,6 +105,20 @@ export function SynthesisPanel({
       <div className="mt-8 border-t-2 border-dissent/60 pt-5">
         <p className="label">The clerk</p>
         <p className="mt-2 text-[14px] text-dissent">{error || "The clerk could not finish the synthesis."}</p>
+      </div>
+    );
+  }
+
+  if (state === "rebuttal") {
+    return (
+      <div className="mt-8 border-t-2 border-line pt-5">
+        <div className="flex items-center justify-between">
+          <p className="label">The sense of the room</p>
+          <span className="label !text-cobalt">the room is responding…</span>
+        </div>
+        <p className="mt-4 text-[13px] text-muted">
+          The councillors have heard each other. The clerk will read the room once the rebuttals are in.
+        </p>
       </div>
     );
   }
@@ -166,6 +192,20 @@ export function SynthesisPanel({
         </div>
       </div>
 
+      {synthesis.movements.length > 0 ? (
+        <div className="mt-8 border-t border-line pt-6">
+          <p className="label mb-3">What moved</p>
+          <ul className="grid gap-2.5 sm:grid-cols-2">
+            {synthesis.movements.map((item) => (
+              <li key={item} className="flex gap-2.5 text-[14px] leading-relaxed text-ink-soft">
+                <span className="mt-[8px] size-1 shrink-0 rounded-full bg-cobalt" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {synthesis.sharpest_objection ? (
         <blockquote className="mt-8 border-l-2 border-dissent pl-5">
           <p className="label mb-1.5">Sharpest objection</p>
@@ -225,6 +265,20 @@ export function TurnBlock({ turn }: { turn: TurnData }) {
           <ReplyCard key={reply.persona.id} reply={reply} />
         ))}
       </div>
+
+      {turn.rebuttals.length > 0 ? (
+        <section className="mt-10 border-t border-line pt-6" aria-label="Rebuttals">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+            <p className="label">Round 02 · The room responds</p>
+            <p className="label">One rebuttal each</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {turn.rebuttals.map((reply) => (
+              <ReplyCard key={reply.persona.id} reply={reply} variant="rebuttal" />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <SynthesisPanel synthesis={turn.synthesis} state={turn.synthesisState ?? "done"} error={turn.synthesisError} />
     </article>

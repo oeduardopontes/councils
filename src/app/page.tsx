@@ -55,7 +55,7 @@ const STEPS = [
   {
     number: "03",
     title: "Convene",
-    body: "Each voice answers alone first. Then a clerk maps the agreement, the fault lines, and the sharpest objection to the emerging answer.",
+    body: "Each voice answers alone first. Then one rebuttal each, after hearing the room. A clerk maps the agreement, the fault lines, what moved, and the sharpest objection.",
     note: "Three to six seats. No groupthink.",
   },
 ];

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chatComplete, chatStream, getLlmConfig, type ChatMessage } from "./llm";
-import { saveReply, saveSynthesis } from "./repo";
+import { saveRebuttal, saveReply, saveSynthesis } from "./repo";
 import type { Disagreement, Persona, Synthesis, Turn } from "./types";
 
 export const synthesisSchema = z.object({
@@ -14,6 +14,7 @@ export const synthesisSchema = z.object({
       }),
     )
     .default([]),
+  movements: z.array(z.string()).default([]),
   sharpest_objection: z.string().default(""),
   recommendation: z.string().default(""),
   next_actions: z.array(z.string()).default([]),
@@ -88,7 +89,8 @@ export function buildReplyMessages(
     .map((turn) => {
       const own = turn.replies.find((reply) => reply.personaId === persona.id);
       if (!own) return "";
-      return `Earlier question: ${turn.question}\nYour answer: ${own.content}`;
+      const rebuttal = turn.rebuttals.find((reply) => reply.personaId === persona.id);
+      return `Earlier question: ${turn.question}\nYour answer: ${own.content}${rebuttal ? `\nYou later responded to the room: ${rebuttal.content}` : ""}`;
     })
     .filter(Boolean)
     .join("\n\n");
@@ -110,9 +112,10 @@ function buildSynthesisMessages(
   question: string,
   context: string,
   replies: Array<{ persona: Persona; content: string }>,
+  rebuttals: Array<{ persona: Persona; content: string }>,
 ): ChatMessage[] {
   const names = personas.map((p) => p.name).join(", ");
-  const system = `You are the clerk of a private council. Your job is not to add an opinion of your own, but to make the room legible: where these minds actually agree, where they genuinely conflict, and what the person asking should do next.
+  const system = `You are the clerk of a private council. Your job is not to add an opinion of your own, but to make the room legible: where these minds actually agree, where they genuinely conflict, what changed when they heard each other, and what the person asking should do next.
 
 Return ONLY a JSON object, no markdown fences:
 {
@@ -120,6 +123,7 @@ Return ONLY a JSON object, no markdown fences:
   "disagreements": [                // 1-3 genuine conflicts, not cosmetic differences
     { "issue": string, "between": [string, string], "positions": string }
   ],
+  "movements": string[],            // 1-3 sentences naming who moved after the rebuttal round, and how
   "sharpest_objection": string,     // the single strongest objection to the emerging recommendation
   "recommendation": string,         // 2-4 sentences, concrete, decision-shaped
   "next_actions": string[],         // 2-4 specific actions
@@ -129,19 +133,65 @@ Return ONLY a JSON object, no markdown fences:
 
 Rules:
 - Use the councillors' exact names (${names}).
-- Do not invent agreement. If they disagree, name the fault line precisely.
+- This council ran two rounds: independent openings, then one rebuttal each after hearing the room.
+- Use the rebuttal round to distinguish positions that hardened from positions that moved. In movements, name who moved and how.
+- Do not invent agreement. If they disagree, name the fault line precisely; say whether the rebuttal narrowed or widened it.
 - The recommendation must be a decision rule the person can apply, not a list of considerations.
 - Prefer the concrete over the balanced. A council that says "it depends" has failed.
 - Be concise: every sentence must carry information. No throat-clearing.`;
 
-  const transcript = replies
-    .map(({ persona, content }) => `## ${persona.name}\n${content}`)
-    .join("\n\n");
+  const transcript = replies.map(({ persona, content }) => `## ${persona.name}\n${content}`).join("\n\n");
+  const rebuttalBlock =
+    rebuttals.length > 0
+      ? `REBUTTALS AFTER HEARING THE ROOM\n${rebuttals
+          .map(({ persona, content }) => `## ${persona.name}\n${content}`)
+          .join("\n\n")}`
+      : "";
 
-  const user = `${context.trim() ? `CONTEXT\n${context.trim()}\n\n` : ""}QUESTION\n${question.trim()}\n\nCOUNCIL REPLIES\n${transcript}`;
+  const user = [
+    context.trim() ? `CONTEXT\n${context.trim()}` : "",
+    `QUESTION\n${question.trim()}`,
+    `OPENING ANSWERS\n${transcript}`,
+    rebuttalBlock,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   return [
     { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+}
+
+export function buildRebuttalMessages(
+  persona: Persona,
+  question: string,
+  context: string,
+  ownOpening: string,
+  room: Array<{ persona: Persona; content: string }>,
+): ChatMessage[] {
+  const roomBlock = room
+    .map(({ persona: other, content }) => `## ${other.name} — ${other.headline}\n${content.slice(0, 900)}`)
+    .join("\n\n");
+
+  const user = [
+    `The opening round is over. You have heard the others.`,
+    `QUESTION\n${question.trim()}`,
+    context.trim() ? `CONTEXT\n${context.trim()}` : "",
+    `YOUR OPENING\n${ownOpening}`,
+    `THE ROOM\n${roomBlock}`,
+    `RULES
+1. Respond to the room, not to the question from scratch. Do not restate your opening.
+2. Name at least one other councillor. Say plainly where you were wrong, where they are wrong, or what you now think the recommendation should be.
+3. If your position has not changed, say what the others missed and why it matters.
+4. 80–140 words. First person. No preamble, no bullet list unless the thought is genuinely a list.
+5. End with the one condition or change you would add to the council's recommendation.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  return [
+    { role: "system", content: personaSystemPrompt(persona) },
     { role: "user", content: user },
   ];
 }
@@ -217,6 +267,46 @@ ${belief} That is the standard I would hold this decision to. ${heuristic}
 ${closer}`;
 }
 
+function clip(text: string, max = 150): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max).replace(/\s+\S*$/, "")}…`;
+}
+
+export function demoRebuttal(
+  persona: Persona,
+  question: string,
+  room: Array<{ persona: Persona; content: string }>,
+  index = 0,
+): string {
+  if (room.length === 0) return "I have nothing to add. My opening stands.";
+  const other = room[index % room.length];
+  const otherName = other.persona.name;
+  const otherLine = clip(other.content.split(/(?<=[.!?])\s/)[0] ?? other.content, 150);
+  const seed = hash(persona.id + question + other.persona.id);
+  const belief = persona.worldview.beliefs[seed % Math.max(1, persona.worldview.beliefs.length)] ?? "Clarity comes from action.";
+  const heuristic =
+    persona.worldview.heuristics[(seed + 1) % Math.max(1, persona.worldview.heuristics.length)] ??
+    "Name the next reversible step.";
+
+  const openers = [
+    `I will take ${otherName}'s point: “${otherLine}” It changes the order of my answer, not its direction.`,
+    `${otherName} is half right. “${otherLine}” But that argues for moving sooner, not for waiting for a better answer.`,
+    `I disagree with ${otherName} on emphasis. “${otherLine}” The part that decides this is who bears the cost if it fails.`,
+  ];
+  const closers = [
+    `The condition I would add is this: ${heuristic} If that is not true, the recommendation should change.`,
+    `Put one condition on it: ${heuristic} Without that, the rest is decoration.`,
+    `I would hold the recommendation to this test: ${heuristic} If it fails, my answer changes.`,
+  ];
+
+  return `${openers[seed % openers.length]}
+
+${belief} That is still the standard I would apply.
+
+${closers[(seed + index) % closers.length]}`;
+}
+
 export function demoSynthesis(personas: Persona[]): Synthesis {
   const first = personas[0];
   const second = personas[1];
@@ -247,6 +337,10 @@ export function demoSynthesis(personas: Persona[]): Synthesis {
   return {
     consensus,
     disagreements,
+    movements: [
+      `The room converged on a test with a date. ${first?.name ?? "The first voice"} moved toward a deadline; ${second?.name ?? "the second"} narrowed it to a measurable result.`,
+      `${third?.name ?? "The last voice"} hardened on leverage: the buffer is for creating a choice, not for proving courage.`,
+    ],
     sharpest_objection:
       "The option you are calling safe has a cost you have not priced: it consumes the exact time and attention the other path needs.",
     recommendation: `Do not decide this as a binary. Define what a ninety-day experiment would have to produce, then run it before you commit either way. If the experiment produces the number, choose the harder path. If it does not, take the safer one with a review date attached — and stop treating the decision as a verdict on your character.`,
@@ -287,6 +381,11 @@ export type CouncilEvent =
   | { type: "persona_delta"; personaId: string; text: string }
   | { type: "persona_done"; personaId: string }
   | { type: "persona_error"; personaId: string; message: string }
+  | { type: "rebuttal_start"; personaIds: string[] }
+  | { type: "rebuttal_persona_start"; personaId: string }
+  | { type: "rebuttal_delta"; personaId: string; text: string }
+  | { type: "rebuttal_done"; personaId: string }
+  | { type: "rebuttal_error"; personaId: string; message: string }
   | { type: "synthesis_start" }
   | { type: "synthesis_delta"; text: string }
   | { type: "done"; synthesis: Synthesis }
@@ -306,6 +405,7 @@ export async function* runCouncilTurn(input: RunInput): AsyncGenerator<CouncilEv
   const demo = config.provider === "mock";
   const queue: CouncilEvent[] = [];
   let wake: (() => void) | null = null;
+
   const notify = () => {
     wake?.();
     wake = null;
@@ -315,10 +415,34 @@ export async function* runCouncilTurn(input: RunInput): AsyncGenerator<CouncilEv
     notify();
   };
 
-  const replies: Array<{ persona: Persona; content: string }> = [];
-  let active = input.personas.length;
+  const runPhase = async function* (starters: Array<() => Promise<void>>): AsyncGenerator<CouncilEvent> {
+    let pending = starters.length;
+    for (const start of starters) {
+      void start()
+        .catch(() => {})
+        .finally(() => {
+          pending -= 1;
+          notify();
+        });
+    }
 
-  void input.personas.map(async (persona, index) => {
+    while (true) {
+      const event = queue.shift();
+      if (event) {
+        yield event;
+        continue;
+      }
+      if (pending === 0) break;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+    }
+  };
+
+  const replies: Array<{ persona: Persona; content: string }> = [];
+  const rebuttals: Array<{ persona: Persona; content: string }> = [];
+
+  const openingStarters = input.personas.map((persona, index) => async () => {
     push({ type: "persona_start", personaId: persona.id });
     let text = "";
     try {
@@ -341,27 +465,55 @@ export async function* runCouncilTurn(input: RunInput): AsyncGenerator<CouncilEv
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 240) : "The voice could not be reached.";
       push({ type: "persona_error", personaId: persona.id, message });
-    } finally {
-      active -= 1;
-      notify();
     }
   });
 
-  while (true) {
-    const event = queue.shift();
-    if (event) {
-      yield event;
-      continue;
-    }
-    if (active === 0) break;
-    await new Promise<void>((resolve) => {
-      wake = resolve;
-    });
-  }
+  yield* runPhase(openingStarters);
 
   if (replies.length === 0) {
     yield { type: "synthesis_error", message: "None of the councillors could answer. Check your model settings and try again." };
     return;
+  }
+
+  const openingByPersona = new Map(replies.map((reply) => [reply.persona.id, reply]));
+
+  if (input.personas.length > 1 && openingByPersona.size > 1) {
+    const rebuttalPersonas = input.personas.filter((persona) => openingByPersona.has(persona.id));
+    yield { type: "rebuttal_start", personaIds: rebuttalPersonas.map((persona) => persona.id) };
+
+    const rebuttalStarters = rebuttalPersonas
+      .map((persona, index) => async () => {
+        const own = openingByPersona.get(persona.id)!;
+        const room = input.personas
+          .filter((other) => other.id !== persona.id && openingByPersona.has(other.id))
+          .map((other) => ({ persona: other, content: openingByPersona.get(other.id)!.content }));
+
+        push({ type: "rebuttal_persona_start", personaId: persona.id });
+        let text = "";
+        try {
+          if (demo) {
+            for await (const chunk of streamDemo(demoRebuttal(persona, input.question, room, index))) {
+              text += chunk;
+              push({ type: "rebuttal_delta", personaId: persona.id, text: chunk });
+            }
+          } else {
+            const messages = buildRebuttalMessages(persona, input.question, input.context, own.content, room);
+            for await (const chunk of chatStream(messages, { config, temperature: 0.6, maxTokens: 500 })) {
+              text += chunk;
+              push({ type: "rebuttal_delta", personaId: persona.id, text: chunk });
+            }
+          }
+          if (!text.trim()) throw new Error("Empty rebuttal.");
+          saveRebuttal(input.turnId, persona.id, text.trim());
+          rebuttals.push({ persona, content: text.trim() });
+          push({ type: "rebuttal_done", personaId: persona.id });
+        } catch (error) {
+          const message = error instanceof Error ? error.message.slice(0, 240) : "The rebuttal could not be reached.";
+          push({ type: "rebuttal_error", personaId: persona.id, message });
+        }
+      });
+
+    yield* runPhase(rebuttalStarters);
   }
 
   yield { type: "synthesis_start" };
@@ -370,9 +522,9 @@ export async function* runCouncilTurn(input: RunInput): AsyncGenerator<CouncilEv
     const synthesis = demo
       ? demoSynthesis(input.personas)
       : parseSynthesis(
-          await chatComplete(buildSynthesisMessages(input.personas, input.question, input.context, replies), {
+          await chatComplete(buildSynthesisMessages(input.personas, input.question, input.context, replies, rebuttals), {
             temperature: 0.2,
-            maxTokens: 1600,
+            maxTokens: 1800,
             config,
           }),
         );

@@ -4,7 +4,7 @@
 
 Councils is an open-source tool for building personas from what people actually wrote — a LinkedIn profile, a thread, an essay, a talk transcript — and seating three to six of them at one table to advise you.
 
-Not a chatbot wearing a famous person's name. A persona here is a structured model of how someone reasons: their beliefs, heuristics, recurring arguments, and voice, with verbatim quotes and source ids attached. The council answers independently first, so agreement is earned rather than performed. Then a clerk maps the consensus, the fault lines, and the sharpest objection to the emerging answer.
+Not a chatbot wearing a famous person's name. A persona here is a structured model of how someone reasons: their beliefs, heuristics, recurring arguments, and voice, with verbatim quotes and source ids attached. The council answers independently first, so agreement is earned rather than performed. Then each councillor gets one rebuttal after hearing the room, and a clerk maps the consensus, the fault lines, what moved, and the sharpest objection to the emerging answer.
 
 ![A council session](docs/screenshots/session.png)
 
@@ -71,8 +71,9 @@ When you ask a question:
 
 1. Every councillor answers **in parallel, streamed token by token** into its own card.
 2. Each one gets a system prompt built from its profile: beliefs, heuristics, voice, positions, and a handful of verbatim quotes. It is told to take a position, stay inside what it can plausibly know, and never invent biography or quotes.
-3. A neutral **clerk** receives the question and all replies and returns structured JSON: `consensus`, `disagreements` (with names), `sharpest_objection`, `recommendation`, `next_actions`, `open_questions`, `confidence`.
-4. Everything is persisted, so a session can be revisited, continued, or shared read-only with a link.
+3. **The room responds.** Each councillor reads the others' openings and gets one rebuttal: where they were wrong, where the others are wrong, and the one condition they would add to the recommendation. This is where the argument actually happens.
+4. A neutral **clerk** receives the opening answers and the rebuttals and returns structured JSON: `consensus`, `disagreements` (with names), `movements`, `sharpest_objection`, `recommendation`, `next_actions`, `open_questions`, `confidence`. The `movements` field is the part that makes the rebuttal round visible: who moved, and how.
+5. Everything is persisted, so a session can be revisited, continued, or shared read-only with a link.
 
 The point is not the average of the answers. It is the disagreement you did not see, named precisely.
 
@@ -168,7 +169,7 @@ The unit suite covers extraction parsing, heuristic drafting, demo replies, synt
 
 ## Roadmap
 
-- A **rebuttal round**: councillors see each other's answers and respond once, before synthesis.
+- A **cross-examination** mode: direct a follow-up at one councillor and make them defend it.
 - Import LinkedIn data exports (`.zip`) and PDFs directly.
 - Edit and re-distill an existing persona, with a diff against the old profile.
 - Retrieval over long source sets instead of truncation.

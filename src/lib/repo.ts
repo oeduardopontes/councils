@@ -473,7 +473,17 @@ export function createTurn(sessionId: string, question: string, context: string)
     now,
   );
   touchSession(sessionId);
-  return { id, sessionId, indexNo: indexRow.max_index + 1, question, context, synthesis: null, replies: [], createdAt: now };
+  return {
+    id,
+    sessionId,
+    indexNo: indexRow.max_index + 1,
+    question,
+    context,
+    synthesis: null,
+    replies: [],
+    rebuttals: [],
+    createdAt: now,
+  };
 }
 
 export function saveReply(turnId: string, personaId: string, content: string): void {
@@ -494,8 +504,31 @@ export function saveReply(turnId: string, personaId: string, content: string): v
   );
 }
 
+export function saveRebuttal(turnId: string, personaId: string, content: string): void {
+  const db = getDb();
+  const existing = db.prepare("SELECT id FROM rebuttals WHERE turn_id = ? AND persona_id = ?").get(turnId, personaId) as
+    | { id: string }
+    | undefined;
+  if (existing) {
+    db.prepare("UPDATE rebuttals SET content = ? WHERE id = ?").run(content, existing.id);
+    return;
+  }
+  db.prepare("INSERT INTO rebuttals (id, turn_id, persona_id, content, created_at) VALUES (?, ?, ?, ?, ?)").run(
+    crypto.randomUUID(),
+    turnId,
+    personaId,
+    content,
+    new Date().toISOString(),
+  );
+}
+
 export function saveSynthesis(turnId: string, synthesis: Synthesis): void {
   getDb().prepare("UPDATE turns SET synthesis_json = ? WHERE id = ?").run(JSON.stringify(synthesis), turnId);
+}
+
+function normalizeSynthesis(synthesis: Synthesis | null): Synthesis | null {
+  if (!synthesis) return null;
+  return { ...synthesis, movements: Array.isArray(synthesis.movements) ? synthesis.movements : [] };
 }
 
 export function getTurns(sessionId: string): Turn[] {
@@ -537,14 +570,38 @@ export function getTurns(sessionId: string): Turn[] {
     byTurn.set(row.turn_id, list);
   }
 
+  const rebuttalRows = db
+    .prepare(`SELECT * FROM rebuttals WHERE turn_id IN (${placeholders}) ORDER BY created_at ASC`)
+    .all(...turnRows.map((t) => t.id)) as unknown as Array<{
+    id: string;
+    turn_id: string;
+    persona_id: string;
+    content: string;
+    created_at: string;
+  }>;
+
+  const rebuttalsByTurn = new Map<string, Reply[]>();
+  for (const row of rebuttalRows) {
+    const list = rebuttalsByTurn.get(row.turn_id) ?? [];
+    list.push({
+      id: row.id,
+      turnId: row.turn_id,
+      personaId: row.persona_id,
+      content: row.content,
+      createdAt: row.created_at,
+    });
+    rebuttalsByTurn.set(row.turn_id, list);
+  }
+
   return turnRows.map((row) => ({
     id: row.id,
     sessionId: row.session_id,
     indexNo: row.index_no,
     question: row.question,
     context: row.context,
-    synthesis: row.synthesis_json ? parseJson<Synthesis | null>(row.synthesis_json, null) : null,
+    synthesis: normalizeSynthesis(row.synthesis_json ? parseJson<Synthesis | null>(row.synthesis_json, null) : null),
     replies: byTurn.get(row.id) ?? [],
+    rebuttals: rebuttalsByTurn.get(row.id) ?? [],
     createdAt: row.created_at,
   }));
 }

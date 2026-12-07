@@ -508,6 +508,24 @@ const DEMO_REPLIES: Array<{ personaId: string; content: string }> = [
   },
 ];
 
+const DEMO_REBUTTALS: Array<{ personaId: string; content: string }> = [
+  {
+    personaId: "p-marcus",
+    content:
+      "Machiavelli is right that a countdown makes people take bad clients; I had not given enough weight to the clock. But a deadline is not a reason to let fear choose the work. Ada asks for a smaller experiment — good. I would add one condition: the experiment must be something you would do even if the job disappeared. Otherwise you are not testing the studio; you are testing your nerve. Put the date on the wall, but do not let the date become the decision. The question is still what kind of person you are becoming in the next two years.",
+  },
+  {
+    personaId: "p-ada",
+    content:
+      "Marcus warns that the deadline can become the decision. He is right that a test can be a way of postponing judgment. So make it smaller and sharper: one paying client, one shipped thing, one month of revenue — not a mood. Machiavelli is right that an offer is leverage; I would add that it is also information. An employer willing to wait ninety days is telling you something about your position. I would not resign without the model, but I would not wait for perfect data either. Specify the operations, run them, and let the result change your mind.",
+  },
+  {
+    personaId: "p-machiavelli",
+    content:
+      "Ada wants a model; Marcus wants a clean conscience. Neither is a plan. The plan is to keep the offer alive while you build the first commitments. Marcus says fear should not choose the work; fine, but fear is information about what you have not secured. I would add one thing to my own advice: do not ask for ninety days as a favor. Ask for a start date and use the time to make yourself expensive to replace. If the studio gets two clients, you have a choice. If it does not, you have a job. That is not cowardice. That is position.",
+  },
+];
+
 const DEMO_SYNTHESIS: Synthesis = {
   consensus: [
     "Do not decide from atmosphere. Make the studio's economics concrete before you resign.",
@@ -528,10 +546,15 @@ const DEMO_SYNTHESIS: Synthesis = {
         "Ada wants a specified experiment and a measurable result. Marcus is willing to act on a clear judgment without waiting for complete information.",
     },
   ],
+  movements: [
+    "Marcus moved toward a hard deadline, but insisted the experiment must be one you would choose without an audience.",
+    "Ada narrowed her model to one paying client, one shipped thing, and one month of revenue.",
+    "Machiavelli hardened on leverage: the ninety days are for creating a choice, not for proving courage.",
+  ],
   sharpest_objection:
     "The plan to build on the side has a failure mode none of the three named: the job will expand to fill the energy the studio needs, and the buffer will be spent without a single paying client.",
   recommendation:
-    "Do not resign yet. Ask for a start date ninety days out. In those ninety days, get two paying clients and ship one thing, and write down the monthly revenue that would make the studio viable. If you hit it, decline the job. If you do not, take the job and put a review date six months out. Either way, the decision stops being a story about courage and becomes a number on a calendar.",
+    "Do not resign yet. Ask for a start date ninety days out. In those ninety days, get two paying clients and ship one thing, and write down the monthly revenue that would make the studio viable. If you hit it, decline the job. If you do not, take the job and put a review date six months out. The rebuttal round sharpened the point: the ninety days are for building leverage, not for proving courage. Either way, the decision stops being a story about yourself and becomes a number on a calendar.",
   next_actions: [
     "Ask for a start date ninety days out, in writing.",
     "Name the two clients you will approach this week.",
@@ -615,6 +638,19 @@ function seedDemo(db: DatabaseSync, loginable: boolean): void {
     );
     DEMO_REPLIES.forEach((reply, index) => {
       insertReply.run(`r-demo-${index}`, turnId, reply.personaId, reply.content, `2026-01-12T18:4${index + 1}:00.000Z`);
+    });
+
+    const insertRebuttal = db.prepare(
+      "INSERT INTO rebuttals (id, turn_id, persona_id, content, created_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    DEMO_REBUTTALS.forEach((rebuttal, index) => {
+      insertRebuttal.run(
+        `rr-demo-${index}`,
+        turnId,
+        rebuttal.personaId,
+        rebuttal.content,
+        `2026-01-12T18:5${index + 1}:00.000Z`,
+      );
     });
 
     db.exec("COMMIT");

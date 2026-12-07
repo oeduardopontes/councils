@@ -31,7 +31,8 @@ All ids are UUIDs except the seeded starter personas and demo session, which use
 | `council_members` | Ordered join table between councils and personas |
 | `sessions` | One conversation at a council, with an optional public `share_id` |
 | `turns` | One question in a session; holds the synthesis JSON |
-| `replies` | One persona's answer to one turn |
+| `replies` | One persona's opening answer to one turn |
+| `rebuttals` | One persona's response after hearing the other openings |
 | `settings` | Key/value store for model configuration |
 
 ### Why JSON columns
@@ -64,6 +65,11 @@ This is a soft guarantee: the model can still hallucinate a quote. The review st
 { type: "persona_delta",  personaId, text }
 { type: "persona_done",   personaId }
 { type: "persona_error",  personaId, message }
+{ type: "rebuttal_start", personaIds }
+{ type: "rebuttal_persona_start", personaId }
+{ type: "rebuttal_delta", personaId, text }
+{ type: "rebuttal_done",  personaId }
+{ type: "rebuttal_error", personaId, message }
 { type: "synthesis_start" }
 { type: "done",           synthesis }
 { type: "synthesis_error", message }
@@ -71,7 +77,7 @@ This is a soft guarantee: the model can still hallucinate a quote. The review st
 
 `runCouncilTurn` starts every persona stream concurrently and pushes events into a queue. The async generator drains that queue and yields to the HTTP response, so replies interleave naturally without waiting for the slowest model.
 
-Each reply is persisted when it completes (`saveReply` upserts, so retries are safe). The synthesis is a separate non-streaming call: the UI shows a "reading the room" state rather than raw JSON.
+Each opening reply is persisted when it completes (`saveReply` upserts, so retries are safe). After every opening has landed, the runner emits `rebuttal_start` with the personas that actually answered, then runs the rebuttal phase the same way. Rebuttals are written to their own table so a turn can be re-read as two rounds. The synthesis is a separate non-streaming call: the UI shows a "reading the room" state rather than raw JSON.
 
 ### Prompt design
 
@@ -83,7 +89,9 @@ The persona system prompt contains:
 - up to five positions and four verbatim quotes;
 - rules: first person, take a position, do not invent facts, 120–200 words, end with an instruction or sharper question.
 
-The clerk prompt is deliberately neutral: it must not add its own opinion, must use exact councillor names, must name real conflicts rather than cosmetic ones, and must return a decision rule rather than "it depends".
+The rebuttal prompt gets the speaker's own opening plus the other openings (trimmed to 900 characters each). It is told to respond to the room rather than repeat the opening, to name at least one other councillor, and to end with the single condition they would add to the recommendation.
+
+The clerk prompt is deliberately neutral: it must not add its own opinion, must use exact councillor names, must name real conflicts rather than cosmetic ones, and must return a decision rule rather than "it depends". It receives both rounds and must fill `movements` with who moved and how, so the effect of the rebuttal round is legible rather than implied.
 
 ### Follow-ups
 
@@ -106,7 +114,7 @@ There is no password reset, email verification, or OAuth. This is intentional fo
 ## Known limitations
 
 - Long source sets are truncated, not retrieved. A 200k-word corpus loses detail.
-- Council members cannot see each other's answers in the same round; disagreement is surfaced by the clerk, not by direct rebuttal.
+- There is one rebuttal per councillor, not an open-ended back-and-forth. A second cross-examination round would be a different product surface.
 - Demo mode answers are templated from the profile and should not be treated as model output.
 - The UI is English-only.
 - There is no rate limiting, background job queue, or horizontal scaling.
@@ -118,6 +126,7 @@ There is no password reset, email verification, or OAuth. This is intentional fo
 - extraction JSON parsing and prompt assembly;
 - heuristic drafting (third-person summary, thesis selection, domain matching);
 - demo reply uniqueness and relevance filtering;
+- rebuttal prompt assembly and demo rebuttals;
 - synthesis schema validation;
 - URL safety and HTML-to-text;
 - password hashing.

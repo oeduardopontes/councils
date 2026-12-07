@@ -17,6 +17,7 @@ interface InitialTurn {
   context: string;
   synthesis: Synthesis | null;
   replies: InitialReply[];
+  rebuttals: InitialReply[];
 }
 
 interface LiveState {
@@ -24,8 +25,12 @@ interface LiveState {
   texts: Record<string, string>;
   states: Record<string, ReplyState>;
   errors: Record<string, string>;
+  rebuttalPersonaIds: string[];
+  rebuttalTexts: Record<string, string>;
+  rebuttalStates: Record<string, ReplyState>;
+  rebuttalErrors: Record<string, string>;
   synthesis: Synthesis | null;
-  phase: "streaming" | "thinking" | "done" | "error";
+  phase: "streaming" | "rebuttal" | "thinking" | "done" | "error";
   synthesisError?: string;
 }
 
@@ -41,12 +46,22 @@ function hydrateTurn(turn: InitialTurn, personas: Persona[]): TurnData {
     })
     .filter((reply) => reply.content.length > 0);
 
+  const rebuttals: ReplyView[] = personas
+    .map((persona) => {
+      const reply = turn.rebuttals.find((item) => item.personaId === persona.id);
+      return reply
+        ? { persona, content: reply.content, state: "done" as ReplyState }
+        : null;
+    })
+    .filter((reply): reply is ReplyView => Boolean(reply));
+
   return {
     id: turn.id,
     indexNo: turn.indexNo,
     question: turn.question,
     context: turn.context,
     replies,
+    rebuttals,
     synthesis: turn.synthesis,
     synthesisState: turn.synthesis ? "done" : replies.length > 0 ? "error" : "idle",
     synthesisError: replies.length > 0 && !turn.synthesis ? "The synthesis did not finish. Ask again to retry." : undefined,
@@ -82,10 +97,25 @@ export function SessionRoom({
     const texts: Record<string, string> = {};
     const states: Record<string, ReplyState> = {};
     const errors: Record<string, string> = {};
+    const rebuttalTexts: Record<string, string> = {};
+    const rebuttalStates: Record<string, ReplyState> = {};
+    const rebuttalErrors: Record<string, string> = {};
     personas.forEach((persona) => {
       states[persona.id] = "waiting";
+      rebuttalStates[persona.id] = "waiting";
     });
-    setLive({ turnId, texts: {}, states, errors: {}, synthesis: null, phase: "streaming" });
+    setLive({
+      turnId,
+      texts: {},
+      states,
+      errors: {},
+      rebuttalPersonaIds: [],
+      rebuttalTexts,
+      rebuttalStates,
+      rebuttalErrors,
+      synthesis: null,
+      phase: "streaming",
+    });
 
     let finalSynthesis: Synthesis | null = null;
     let synthesisError = "";
@@ -131,6 +161,62 @@ export function SessionRoom({
                 ...current,
                 states: { ...current.states, [personaId]: "error" },
                 errors: { ...current.errors, [personaId]: message },
+              }
+            : current,
+        );
+      }
+      if (type === "rebuttal_start") {
+        const personaIds = (event.personaIds as string[] | undefined) ?? [];
+        setLive((current) =>
+          current
+            ? {
+                ...current,
+                phase: "rebuttal",
+                rebuttalPersonaIds: personaIds,
+                rebuttalStates: Object.fromEntries(personaIds.map((id) => [id, "waiting" as ReplyState])),
+              }
+            : current,
+        );
+      }
+      if (type === "rebuttal_persona_start") {
+        const personaId = event.personaId as string;
+        rebuttalStates[personaId] = "streaming";
+        setLive((current) =>
+          current ? { ...current, rebuttalStates: { ...current.rebuttalStates, [personaId]: "streaming" } } : current,
+        );
+      }
+      if (type === "rebuttal_delta") {
+        const personaId = event.personaId as string;
+        const text = event.text as string;
+        rebuttalTexts[personaId] = (rebuttalTexts[personaId] ?? "") + text;
+        setLive((current) =>
+          current
+            ? {
+                ...current,
+                rebuttalTexts: { ...current.rebuttalTexts, [personaId]: rebuttalTexts[personaId] },
+                rebuttalStates: { ...current.rebuttalStates, [personaId]: "streaming" },
+              }
+            : current,
+        );
+      }
+      if (type === "rebuttal_done") {
+        const personaId = event.personaId as string;
+        rebuttalStates[personaId] = "done";
+        setLive((current) =>
+          current ? { ...current, rebuttalStates: { ...current.rebuttalStates, [personaId]: "done" } } : current,
+        );
+      }
+      if (type === "rebuttal_error") {
+        const personaId = event.personaId as string;
+        const message = event.message as string;
+        rebuttalStates[personaId] = "error";
+        rebuttalErrors[personaId] = message;
+        setLive((current) =>
+          current
+            ? {
+                ...current,
+                rebuttalStates: { ...current.rebuttalStates, [personaId]: "error" },
+                rebuttalErrors: { ...current.rebuttalErrors, [personaId]: message },
               }
             : current,
         );
@@ -205,9 +291,17 @@ export function SessionRoom({
               state: "done" as ReplyState,
             }))
             .filter((reply) => reply.content.length > 0);
+          const rebuttals: ReplyView[] = personas
+            .map((persona) => ({
+              persona,
+              content: rebuttalTexts[persona.id] ?? "",
+              state: "done" as ReplyState,
+            }))
+            .filter((reply) => reply.content.length > 0);
           return {
             ...turn,
             replies,
+            rebuttals,
             synthesis: finalSynthesis,
             synthesisState: finalSynthesis ? "done" : "error",
             synthesisError: finalSynthesis ? undefined : synthesisError || "The synthesis did not finish.",
@@ -260,6 +354,7 @@ export function SessionRoom({
             content: "",
             state: "waiting" as ReplyState,
           })),
+          rebuttals: [],
           synthesis: null,
           synthesisState: "idle",
         },
@@ -285,18 +380,33 @@ export function SessionRoom({
       state: live.states[persona.id] ?? "waiting",
       error: live.errors[persona.id],
     }));
+    const rebuttals: ReplyView[] =
+      live.phase === "streaming"
+        ? turn.rebuttals
+        : live.rebuttalPersonaIds.map((id) => {
+            const persona = personas.find((item) => item.id === id)!;
+            return {
+              persona,
+              content: live.rebuttalTexts[id] ?? "",
+              state: live.rebuttalStates[id] ?? "waiting",
+              error: live.rebuttalErrors[id],
+            };
+          });
     return {
       ...turn,
       replies,
+      rebuttals,
       synthesis: live.synthesis ?? turn.synthesis,
       synthesisState:
-        live.phase === "thinking"
-          ? "thinking"
-          : live.phase === "error"
-            ? "error"
-            : live.synthesis
-              ? "done"
-              : "idle",
+        live.phase === "rebuttal"
+          ? "rebuttal"
+          : live.phase === "thinking"
+            ? "thinking"
+            : live.phase === "error"
+              ? "error"
+              : live.synthesis
+                ? "done"
+                : "idle",
       synthesisError: live.synthesisError,
     };
   }
@@ -325,8 +435,8 @@ export function SessionRoom({
           <div className="border border-dashed border-line-strong px-6 py-14 text-center">
             <p className="font-serif text-[30px]">The table is quiet.</p>
             <p className="mx-auto mt-2 max-w-[44ch] text-[14px] leading-relaxed text-muted">
-              Put the decision on the table. Every councillor answers alone, then the clerk maps the
-              room.
+              Put the decision on the table. Every councillor answers alone, hears the room, and gets
+              one rebuttal. Then the clerk maps it.
             </p>
           </div>
         ) : (
