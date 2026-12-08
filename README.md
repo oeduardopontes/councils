@@ -83,6 +83,10 @@ The point is not the average of the answers. It is the disagreement you did not 
 | --- | --- |
 | ![Persona detail](docs/screenshots/persona.png) | ![Session](docs/screenshots/session-mobile.png) |
 
+## Desktop
+
+A local-first macOS app lives at [councils-desktop](https://github.com/oeduardopontes/councils-desktop). It is a Tauri + Rust build of the same council: name and Gemini key on first run, key in macOS Keychain, SQLite on disk, the fixed Long View table, and the same openings, rebuttals, and synthesis. No Node process, no local server.
+
 ## Self-hosting
 
 Councils is a long-running Node server with a SQLite file. It is not built for serverless platforms.

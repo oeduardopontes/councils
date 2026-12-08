@@ -33,3 +33,6 @@ yarn-error.log*
 coverage/
 .vitest/
 tsconfig.tsbuildinfo
+
+# Separate desktop repository, checked out locally for development
+/desktop/
